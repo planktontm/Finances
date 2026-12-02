@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- App icon: four colourful bars on a dark rounded square -->
+  <rect width="512" height="512" rx="112" fill="#13233b"/>
+  <rect x="100" y="250" width="62" height="162" rx="20" fill="#338ced"/>
+  <rect x="186" y="170" width="62" height="242" rx="20" fill="#00a888"/>
+  <rect x="272" y="210" width="62" height="202" rx="20" fill="#f2a600"/>
+  <rect x="358" y="110" width="62" height="302" rx="20" fill="#e76624"/>
+</svg>
