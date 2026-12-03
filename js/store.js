@@ -119,6 +119,11 @@ export async function deleteCategory(c) {
   store.rules = store.rules.filter((r) => r.category !== c.id);
   await db.remove('categories', c.id);
   store.categories = store.categories.filter((x) => x !== c);
+  // ...and its monthly budget
+  if (store.settings.budgets?.[c.id]) {
+    const { [c.id]: _gone, ...rest } = store.settings.budgets;
+    await setSetting('budgets', rest);
+  }
   await recompute();
 }
 

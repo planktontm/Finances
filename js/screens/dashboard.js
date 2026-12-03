@@ -6,12 +6,14 @@
 // (and to the Transactions screen). Tap a category, a week or a month to see
 // the transactions behind it; the back gesture brings you back here.
 
-import { el, fill, icon, money, fmtDateShort, fmtSpan, fmtMonth, fmtMonthYear, addDays, startOfWeek, endOfMonth, todayISO } from '../util.js';
+import { el, fill, icon, money, fmtDateShort, fmtSpan, fmtMonth, fmtMonthYear, addDays, startOfWeek, startOfMonth, endOfMonth, monthStartOffset, todayISO } from '../util.js';
 import { store, catById, setSetting } from '../store.js';
 import { bubble, segmented } from '../ui.js';
 import { go, drillTo } from '../nav.js';
 import { currentRange, makeView, rangeChip, accountChip, pickedAccounts } from '../filters.js';
-import { totals, between, byCategory, weekSummary, monthly, latestDate, balanceOf } from '../analytics.js';
+import { totals, between, byCategory, weekSummary, monthly, latestDate, balanceOf, budgetMonth, percentUsed } from '../analytics.js';
+import { openBudgetSheet, budgetsOf, savingsGoal, budgetable } from './budgets.js';
+import { backupReminder } from './backups.js';
 import { columnChart, splitBar, keyDot } from '../charts.js';
 
 // Series colours, the same in every chart (from the colour-blind-checked set)
@@ -21,7 +23,7 @@ const COLOR = { spent: 'var(--c2)', cameIn: 'var(--c3)', saved: 'var(--c1)', lef
 // drill-in shows the same week and month. Months are kept as dates
 // ('2026-10-01'), so they stay right when new statements are added.
 // "filters" remembers the date range + accounts these were picked under.
-const ui = { week: null, trend: 'spent', trendSel: null, savedSel: null, table: false, filters: null };
+const ui = { week: null, budgetMonth: null, trend: 'spent', trendSel: null, savedSel: null, table: false, filters: null };
 
 let chipsHost, body;
 const cents = (c) => money(c / 100);
@@ -45,7 +47,7 @@ export function render(root) {
 
 // The filters changed: start again from the newest week and month
 function filtersChanged() {
-  Object.assign(ui, { week: null, trendSel: null, savedSel: null });
+  Object.assign(ui, { week: null, budgetMonth: null, trendSel: null, savedSel: null });
   draw();
 }
 
@@ -54,7 +56,7 @@ function draw() {
   // The filters are shared with the Transactions screen. If they were changed
   // there, the week and months you'd picked here no longer apply.
   const filters = JSON.stringify([store.settings.range || null, [...(pickedAccounts() || [])]]);
-  if (ui.filters !== filters) Object.assign(ui, { week: null, trendSel: null, savedSel: null, filters });
+  if (ui.filters !== filters) Object.assign(ui, { week: null, budgetMonth: null, trendSel: null, savedSel: null, filters });
   const view = makeView();
   const range = currentRange();
   const mine = store.txns.filter((t) => view.inView(t.account)); // picked accounts, every date
@@ -74,7 +76,9 @@ function draw() {
 
   fill(body,
     overviewCard(inRange, view, range),
+    backupReminder(draw),
     sortingNotice(inRange),
+    budgetCard(mine, view, range),
     categoryCard(inRange, view),
     weekCard(mine, view, range),
     trendCard(months),
@@ -151,6 +155,100 @@ function sortingNotice(list) {
     el('span', { class: 'notice-text' }, el('strong', { text: `${n} need${n === 1 ? 's' : ''} sorting` }),
       el('span', { text: 'They\'re counted in Other until you pick a category.' })),
     icon('right', 18));
+}
+
+/* ------------------------------------------------------------------
+   Budgets: one calendar month of spending against your limits, and the
+   savings goal. Its own month (with arrows), like the week card.
+   ------------------------------------------------------------------ */
+function budgetCard(mine, view, range) {
+  const budgets = budgetsOf();
+  const goal = savingsGoal();
+  const hasBudgets = budgetable().some((c) => budgets[c.id] > 0);
+  if (!hasBudgets && !goal) {
+    return el('section', { class: 'card' }, cardTitle('Budgets'),
+      el('p', { class: 'muted', text: 'Set a monthly limit for any category, and a goal for your savings. The app warns you at 80% and when you go over.' }),
+      el('button', { class: 'btn btn-wide', onclick: () => openBudgetSheet(draw) }, icon('dollar', 20), 'Set budgets'));
+  }
+  const host = el('section', { class: 'card budgets' });
+  const today = todayISO();
+  const thisMonth = startOfMonth(today);
+  const firstMonth = startOfMonth(mine.reduce((d, t) => (t.date < d ? t.date : d), today));
+  if (!ui.budgetMonth) {
+    // Start at the newest month with transactions (within the date range)
+    const latest = latestDate(mine.filter((t) => t.date <= range.to)) || today;
+    ui.budgetMonth = startOfMonth(latest < today ? latest : today);
+  }
+  if (ui.budgetMonth < firstMonth) ui.budgetMonth = firstMonth;
+  if (ui.budgetMonth > thisMonth) ui.budgetMonth = thisMonth;
+
+  const drawBudgets = () => {
+    const month = ui.budgetMonth;
+    const b = budgetMonth(mine, view, month, budgets, goal);
+    // In the current month, a thin line on each bar marks how far through the month we are
+    const isNow = month === thisMonth;
+    const day = Number(today.slice(8));
+    const days = Number(endOfMonth(month).slice(8));
+    const pace = isNow ? day / days : null;
+    const step = (n) => () => { ui.budgetMonth = monthStartOffset(month, n); drawBudgets(); };
+    fill(host,
+      el('div', { class: 'card-head-row' }, el('h2', { class: 'card-title', text: 'Budgets' }),
+        el('button', { class: 'link-btn head-link', 'aria-label': 'Edit budgets', onclick: () => openBudgetSheet(draw) }, icon('edit', 18), 'Edit')),
+      el('div', { class: 'month-nav' },
+        el('button', { class: 'icon-btn small flip', 'aria-label': 'Previous month', disabled: month <= firstMonth, onclick: step(-1) }, icon('right', 18)),
+        el('span', { class: 'month-nav-title', text: isNow ? `${fmtMonthYear(month)} · day ${day} of ${days}` : fmtMonthYear(month) }),
+        el('button', { class: 'icon-btn small', 'aria-label': 'Next month', disabled: month >= thisMonth, onclick: step(1) }, icon('right', 18))),
+      el('div', { class: 'budget-rows' },
+        b.items.map((it) => budgetRow(it, pace, month)),
+        b.savings ? goalRow(b.savings, pace, month) : null),
+      isNow ? el('p', { class: 'muted small', text: 'The thin line on each bar marks today.' }) : null,
+      pickedAccounts() ? el('p', { class: 'muted small', text: 'Only the accounts ticked at the top are counted.' }) : null);
+  };
+  drawBudgets();
+  return host;
+}
+
+// A bar with a track: how much of a limit or goal is used
+function meter(share, color, pace) {
+  return el('span', { class: 'meter', 'aria-hidden': 'true' },
+    el('span', { class: 'meter-fill', style: { '--bar': color, width: `${Math.min(100, share * 100)}%` } }),
+    pace != null ? el('span', { class: 'meter-pace', style: { left: `${pace * 100}%` } }) : null);
+}
+
+
+function budgetRow(it, pace, month) {
+  const c = catById(it.id);
+  const used = Math.max(0, it.spent);
+  const pct = `${percentUsed(used, it.limit)}%`; // whole percent; "100%" only when exactly at the limit
+  const status = it.state === 'over' ? `Over by ${cents(it.spent - it.limit)} · ${pct} used`
+    : used === it.limit ? 'At the limit · 100% used'
+      : it.state === 'near' ? `Close to the limit · ${pct} used · ${cents(it.limit - used)} left`
+        : `${pct} used · ${cents(it.limit - used)} left`;
+  return el('button', {
+    class: 'budget-row ' + it.state, onclick: monthDrill({ month }, { category: c.id }),
+    'aria-label': `${c.name}: ${cents(used)} of ${cents(it.limit)}. ${status}`,
+  },
+    el('span', { class: 'budget-top' }, bubble(c, 'small'), el('span', { class: 'budget-name', text: c.name }),
+      el('span', { class: 'budget-amt', text: `${cents(used)} of ${cents(it.limit)}` })),
+    // Normal: the category's colour. Close or over: the warning colours, with an icon and words
+    meter(it.share, it.state === 'over' ? 'var(--bad)' : it.state === 'near' ? 'var(--warn)' : `var(--c${c.slot || 0})`, pace),
+    el('span', { class: 'budget-status' }, it.state === 'ok' ? null : icon('alert', 16), status));
+}
+
+function goalRow(g, pace, month) {
+  // More taken out of savings than put in this month: say so (as the Savings card does)
+  const status = g.saved < 0 ? `${cents(-g.saved)} more taken out than put in`
+    : g.reached ? (g.saved > g.goal ? `Goal reached · ${cents(g.saved - g.goal)} extra` : 'Goal reached')
+      : `${percentUsed(g.saved, g.goal)}% of the goal · ${cents(g.goal - g.saved)} to go`;
+  const amount = `${g.saved < 0 ? minus(-g.saved) : cents(g.saved)} of ${cents(g.goal)}`;
+  return el('button', {
+    class: 'budget-row goal' + (g.reached ? ' reached' : '') + (g.saved < 0 ? ' near' : ''), onclick: monthDrill({ month }, { category: 'savings' }),
+    'aria-label': `Savings goal: ${amount}. ${status}`,
+  },
+    el('span', { class: 'budget-top' }, bubble(catById('savings'), 'small'), el('span', { class: 'budget-name', text: 'Savings goal' }),
+      el('span', { class: 'budget-amt', text: amount })),
+    meter(g.share, g.reached ? 'var(--good)' : COLOR.saved, pace),
+    el('span', { class: 'budget-status' }, g.reached ? icon('check', 16) : g.saved < 0 ? icon('alert', 16) : null, status));
 }
 
 /* ------------------------------------------------------------------

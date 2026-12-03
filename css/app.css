@@ -419,7 +419,8 @@ button, .btn, label[role="button"] { touch-action: manipulation; }
 .mini-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-date { font-size: 13px; font-weight: 500; color: var(--ink-2); }
 .mini-amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.card .btn-wide .icon { margin-left: auto; }
+/* An arrow at the END of a wide button sits at the right edge (a leading icon stays with the words) */
+.card .btn-wide > .icon:last-child:not(:first-child) { margin-left: auto; }
 
 /* Column chart (charts.js): axis numbers | plot, month labels underneath */
 .cc-wrap { container-type: inline-size; margin: 16px 0 4px; }
@@ -470,3 +471,59 @@ button, .btn, label[role="button"] { touch-action: manipulation; }
 .stat-saved { background: color-mix(in srgb, var(--c1) 12%, var(--surface)); }
 .row-value { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .row-value.muted { font-weight: 600; font-size: 14px; color: var(--ink-2); }
+
+/* ---------------- Budgets (Stage 3) ---------------- */
+.budget-rows { display: flex; flex-direction: column; margin-top: 4px; }
+.budget-row { display: flex; flex-direction: column; gap: 7px; width: 100%; padding: 12px 0; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink); text-align: left; }
+.budget-rows .budget-row:first-child { border-top: 0; }
+.budget-row:active { opacity: .7; }
+/* Name and amount share a line; on a narrow phone the amount moves under the name, on the right */
+.budget-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.budget-name { flex: 1 1 auto; font-weight: 650; }
+.budget-amt { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.budget-status { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.budget-row.near .budget-status { color: var(--warn); }
+.budget-row.over .budget-status { color: var(--bad); }
+.budget-row.reached .budget-status { color: var(--good); }
+/* A meter: a light track, the used part filled (rounded where it ends) */
+.meter { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--surface-2); }
+.meter-fill { display: block; height: 100%; border-radius: 5px; background: var(--bar); }
+.meter-pace { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); opacity: .55; }
+/* The budget editor */
+.budget-edit { display: flex; flex-direction: column; }
+.budget-edit-row { display: flex; align-items: center; gap: 10px; min-height: 60px; border-bottom: 1px solid var(--line); }
+.budget-edit-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-weight: 600; }
+.money-wrap { display: flex; align-items: center; gap: 4px; color: var(--ink-2); font-weight: 600; }
+.money-input { width: 7.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.input.invalid { border-color: var(--bad); box-shadow: 0 0 0 2px color-mix(in srgb, var(--bad) 30%, transparent); }
+
+/* ---------------- Backups, updates and the app's status (Stage 3) ---------------- */
+.reminder { background: color-mix(in srgb, var(--c1) 10%, var(--surface)); border-color: color-mix(in srgb, var(--c1) 40%, transparent); }
+.reminder-row { display: flex; align-items: flex-start; gap: 12px; font-size: 14.5px; }
+.reminder .btn-row { margin-top: 12px; }
+.status-line { min-height: 1.3em; margin: 8px 0; font-size: 14.5px; color: var(--ink-2); }
+.status-item { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; font-weight: 600; color: var(--warn); }
+.status-item.ok { color: var(--good); }
+/* "A new version is ready [Update]", just above the tabs */
+.update-bar {
+  position: fixed; left: 12px; right: 12px; z-index: 30;
+  bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 10px);
+  display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 16px;
+  background: var(--toast-bg); color: var(--toast-ink); font-weight: 600; box-shadow: 0 6px 24px rgb(0 0 0 / .25);
+}
+.update-bar span { flex: 1; }
+.update-bar .btn { margin: 0; min-height: 44px; }
+.update-bar .icon-btn { width: 44px; height: 44px; color: inherit; background: transparent; }
+/* Never over a half-done import (its Cancel / Save bar), and leave room so it never hides the last thing on screen */
+body:has(.action-bar) .update-bar { display: none; }
+body:has(.update-bar:not([hidden])) { padding-bottom: calc(var(--tabs-h) + 84px + env(safe-area-inset-bottom)); }
+
+/* Card title with a small action on the right (e.g. Budgets · Edit) */
+.card-head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.card-head-row .card-title { margin: 0; }
+.head-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; }
+/* ‹ Nov 2026 › */
+.month-nav { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; }
+.month-nav-title { flex: 1; text-align: center; font-weight: 650; color: var(--ink-2); }
+/* "← Back to Overview" while looking at transactions picked on the Overview */
+.back-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin: 0 12px 6px; padding: 0 14px 0 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--link); font-weight: 650; }

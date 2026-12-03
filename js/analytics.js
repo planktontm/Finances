@@ -14,7 +14,7 @@
 //     inView:   function(accountId) -> true if that account is picked in the filter
 //   }
 
-import { cents, addDays, monthStartOffset } from './util.js';
+import { cents, addDays, monthStartOffset, endOfMonth } from './util.js';
 
 /* ------------------------------------------------------------------
    What one transaction adds to the totals:
@@ -153,4 +153,68 @@ export function balanceOf(a, txns) {
     if (!best || t.date > best.date || (t.date === best.date && (t.line || 0) > (best.line || 0))) best = t;
   }
   return best ? { amount: best.balance, date: best.date } : null;
+}
+
+/* ------------------------------------------------------------------
+   Budgets for one calendar month (no rollover).
+     budgets: { categoryId: limit in cents }   goal: savings goal in cents (or null)
+   Each budget: { id, limit, spent, left, share (0–1+), state }
+     state: 'ok', 'near' (80% or more used) or 'over' (more than the limit)
+   Spending is after refunds, the same as everywhere else. Only "spend"
+   categories can have a budget (not Income, Savings or Transfer).
+   The savings goal: { goal, saved, share, reached }
+   ------------------------------------------------------------------ */
+export const NEAR = 0.8;
+
+// Whole percent of part / whole (both in cents), e.g. 2900 of 10000 -> 29.
+// Worked out with whole numbers only, so there's no rounding drift
+// (0.29 * 100 is 28.999… in computer maths). Below the whole it rounds
+// down, above it rounds up, so "100%" only ever means exactly the limit.
+export function percentUsed(part, whole) {
+  if (!(whole > 0)) return 0;
+  const p = Math.max(0, Math.round(part)) * 100;
+  const w = Math.round(whole);
+  const down = (p - (p % w)) / w;
+  return p > w * 100 && p % w ? down + 1 : down;
+}
+
+export function budgetMonth(list, view, monthISO, budgets, goal) {
+  const month = between(list, monthISO, endOfMonth(monthISO));
+  const { rows, refunds } = byCategory(month, view);
+  const spentBy = new Map([...rows, ...refunds].map((r) => [r.id, r.c]));
+  const items = Object.entries(budgets || {})
+    .filter(([id, limit]) => limit > 0 && view.cats.get(id)?.kind === 'spend')
+    .map(([id, limit]) => {
+      const spent = spentBy.get(id) || 0;
+      const share = Math.max(0, spent) / limit;
+      return { id, limit, spent, left: limit - spent, share, state: spent > limit ? 'over' : share >= NEAR ? 'near' : 'ok' };
+    })
+    .sort((a, b) => b.share - a.share); // the most used first
+  let savings = null;
+  if (goal > 0) {
+    const saved = totals(month, view).saved;
+    savings = { goal, saved, share: Math.max(0, saved) / goal, reached: saved >= goal };
+  }
+  return { items, savings };
+}
+
+// What each category usually costs a month (after refunds), from the last n
+// full months that have transactions. Helps pick sensible budgets.
+// Returns { categories: Map of category ID -> cents, saved: cents a month }
+export function monthlyAverages(list, view, todayISO, n = 3) {
+  const sums = new Map();
+  let saved = 0;
+  let months = 0;
+  for (let i = 1; i <= 12 && months < n; i++) {
+    const m = monthStartOffset(todayISO, -i);
+    const month = between(list, m, endOfMonth(m));
+    if (!month.length) continue;
+    months++;
+    const { rows, refunds } = byCategory(month, view);
+    for (const r of [...rows, ...refunds]) sums.set(r.id, (sums.get(r.id) || 0) + r.c);
+    saved += totals(month, view).saved;
+  }
+  const categories = new Map();
+  for (const [id, c] of sums) if (c > 0) categories.set(id, Math.round(c / months));
+  return { categories, saved: months && saved > 0 ? Math.round(saved / months) : 0 };
 }

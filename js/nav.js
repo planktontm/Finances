@@ -49,6 +49,14 @@ export function drillTo(id, options = {}) {
   go(id, options);
 }
 
+// "Back to Overview": the same as the back gesture, but only once however
+// fast you tap (a second history.back() would step out of the app)
+export function exitDrill() {
+  if (!drill || drill.leaving) return;
+  drill.leaving = true;
+  history.back();
+}
+
 // Back gesture: leave the drill when we land on an entry that isn't part of
 // it. (Closing a bottom sheet also fires this; then the entry we land on
 // still carries this drill's ID, so we stay put.)

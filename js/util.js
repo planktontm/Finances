@@ -30,6 +30,9 @@ export function el(tag, props, ...children) {
   return node;
 }
 
+// The app's version, shown at the bottom of Settings and saved in backups
+export const APP_VERSION = '3.2';
+
 // Replace everything inside a node. Empty spots (null, false) are skipped —
 // passing null straight to the browser would show the word "null" on screen.
 // Always use fill() or add() instead of the browser's own replaceChildren(),
@@ -119,6 +122,12 @@ export function isoDate(y, m, d) {
   if (dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null; // e.g. Feb 30
   return dt.toISOString().slice(0, 10);
 }
+// The date (on this phone's clock) of a moment saved as "2026-12-04T01:00:00.000Z"
+export function localDateOf(timestamp) {
+  const d = new Date(timestamp);
+  return Number.isNaN(d.getTime()) ? null : isoDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
 export function todayISO() {
   const n = new Date();
   return isoDate(n.getFullYear(), n.getMonth() + 1, n.getDate());

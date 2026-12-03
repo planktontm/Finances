@@ -1,7 +1,8 @@
-// screens/settings.js — Appearance, accounts, categories, rules, saved
-// file setups, storage info and "delete all data".
+// screens/settings.js — Appearance, budgets, backups, accounts, categories,
+// rules, saved file setups, the app's offline/install status, storage info
+// and "delete all data".
 
-import { el, fill, icon, normText } from '../util.js';
+import { el, fill, icon, normText, APP_VERSION } from '../util.js';
 import { store, ofxLinksOf, catById, setSetting, saveCategory, deleteCategory, saveRule, deleteRule, deleteAccount, newId, eraseEverything } from '../store.js';
 import { openSheet, closeSheet, toast, bubble, segmented, field, confirmSheet, typeLabel, categoryGrid, once } from '../ui.js';
 import { refresh } from '../nav.js';
@@ -9,6 +10,9 @@ import { openAccountEditor } from './import.js';
 import { openRecurringReview } from './recurring.js';
 import { applyTheme } from '../theme.js';
 import { CORE_CATEGORY_IDS } from '../categories.js';
+import { openBudgetSheet, budgetSummary } from './budgets.js';
+import { openBackupSheet, restorePicker, lastBackupText } from './backups.js';
+import { worksOffline, isInstalled, canInstall, install, checkForUpdate, updateReady, applyUpdate, storageProtected } from '../offline.js';
 
 export function render(root) {
   const count = (pred) => store.txns.filter(pred).length;
@@ -19,6 +23,16 @@ export function render(root) {
     section('Appearance',
       segmented([{ value: 'auto', label: 'Match phone' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }],
         store.settings.theme || 'auto', async (v) => { await setSetting('theme', v); applyTheme(v); })),
+
+    section('Budgets',
+      el('div', { class: 'rows' }, row(el('span', { class: 'row-icon' }, icon('dollar')), 'Monthly budgets', budgetSummary(), () => openBudgetSheet(() => refresh())))),
+
+    section('Backup & restore',
+      el('p', { class: 'muted small', text: `${lastBackupText()}. A backup is a password-locked file in your Downloads folder. It's the only way to get your data back if this phone is lost or Chrome's data is cleared.` }),
+      el('button', { class: 'btn btn-wide btn-primary', disabled: !store.txns.length, onclick: () => openBackupSheet(() => refresh()) }, icon('lock'), 'Make a backup'),
+      restorePicker(),
+      el('label', { for: 'restore-picker', class: 'btn btn-wide', role: 'button', tabindex: '0',
+        onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') document.getElementById('restore-picker')?.click(); } }, icon('upload'), 'Restore a backup')),
 
     section('Accounts',
       store.accounts.length ? el('div', { class: 'rows' }, store.accounts.map((a) => row(
@@ -50,9 +64,11 @@ export function render(root) {
         await setSetting('formats', {}); toast('Forgotten. You\'ll be asked again next import.'); refresh();
       }) }, 'Forget saved setups')),
 
+    appSection(),
+
     storageSection(),
 
-    el('p', { class: 'version', text: 'Finances · Stage 2.3 · runs entirely on this phone' }));
+    el('p', { class: 'version', text: `Finances · Stage ${APP_VERSION} · runs entirely on this phone` }));
 }
 
 // Each layout is stored once per account type too; count each layout once
@@ -166,20 +182,47 @@ function openStarterRules() {
 }
 
 /* ---------------- Storage & privacy ---------------- */
+/* ---------------- The app on this phone: offline, install, updates ---------------- */
+function appSection() {
+  const status = (ok, yes, no) => el('p', { class: 'status-item' + (ok ? ' ok' : '') }, icon(ok ? 'check' : 'alert', 18), el('span', { text: ok ? yes : no }));
+  let installPart;
+  if (isInstalled()) installPart = status(true, 'Installed on this phone', '');
+  else if (canInstall()) {
+    installPart = el('button', { class: 'btn btn-wide btn-primary', onclick: once(async () => { if (await install()) toast('Installed. Open it from your home screen.'); refresh(); }) },
+      icon('plus'), 'Install app on this phone');
+  } else {
+    installPart = el('p', { class: 'muted small', text: 'To install: open Chrome\'s menu (⋮) and tap "Install app" or "Add to Home screen".' });
+  }
+  return section('App on this phone',
+    status(worksOffline(), 'Works with no internet', 'Getting ready to work offline. Open the app once more while online.'),
+    installPart,
+    // A new version waiting: this button installs it; otherwise it checks for one
+    updateReady()
+      ? el('button', { class: 'btn btn-wide btn-primary', onclick: once(async () => applyUpdate()) }, icon('repeat'), 'Update now')
+      : el('button', { class: 'btn btn-wide', onclick: once(async () => {
+        const r = await checkForUpdate();
+        toast({ ready: 'A new version is ready.', latest: 'You have the latest version.',
+          failed: "The update didn't finish downloading. Try again with a better connection.",
+          offline: "You're offline. Connect to the internet to check.", unavailable: "Updates can't be checked in this browser window." }[r]);
+        refresh();
+      }) }, icon('repeat'), 'Check for updates'),
+    el('p', { class: 'muted small', text: 'Checking only downloads the app\'s own code from its website. Nothing of yours is sent, and a new version waits until you tap Update.' }));
+}
+
 function storageSection() {
   const info = el('p', { class: 'muted small', text: 'Checking storage…' });
   (async () => {
     try {
       const est = await navigator.storage?.estimate?.();
-      const persisted = await navigator.storage?.persisted?.();
       const used = est ? `${Math.max(1, Math.round(est.usage / 1024))} KB used` : '';
-      info.textContent = `${used}${used ? ' · ' : ''}${persisted ? 'Protected from automatic clean-up' : 'Not yet protected from automatic clean-up (this changes after your first import, or once the app is installed)'}`;
+      const safe = await storageProtected();
+      info.textContent = `${used}${used ? ' · ' : ''}${safe ? 'Protected from Chrome\'s automatic clean-up' : 'Not protected from Chrome\'s automatic clean-up yet (installing the app usually fixes this). Keep backups!'}`;
     } catch { info.textContent = ''; }
   })();
   return section('Privacy & storage',
     el('p', { class: 'privacy-note' }, icon('lock', 16), 'Your data is stored only in Chrome on this phone. This app has no server and is blocked from contacting any website.'),
     info,
-    el('p', { class: 'muted small', text: 'Backups (password-locked) arrive in Stage 3. Until then, clearing Chrome\'s data for this site erases everything.' }),
+    el('p', { class: 'muted small', text: 'Clearing Chrome\'s data for this site, or uninstalling the app, erases everything here. A backup lets you get it back.' }),
     el('button', { class: 'btn btn-wide btn-danger', onclick: once(async () => {
       const ok = await confirmSheet({ title: 'Delete all data?', message: 'This permanently erases every transaction, account, category, rule and setting from this phone. It cannot be undone.', confirmLabel: 'Delete everything', danger: true });
       if (!ok) return;

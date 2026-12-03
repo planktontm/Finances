@@ -6,7 +6,7 @@ import { el, fill, add, icon, money, moneySigned, fmtDate, normText, keywordMatc
 import { parseAmount } from '../parse.js';
 import { store, catById, acctById, saveTxn, recompute, setSetting, saveRule, newId } from '../store.js';
 import { openSheet, closeSheet, toast, bubble, optionList, categoryGrid, segmented, field, once } from '../ui.js';
-import { go } from '../nav.js';
+import { go, exitDrill } from '../nav.js';
 import { openRecurringReview, pendingRecurring } from './recurring.js';
 import { currentRange, accountTest, makeView, chip, rangeChip, accountChip, pickedAccounts } from '../filters.js';
 import { totals, flow } from '../analytics.js';
@@ -58,7 +58,9 @@ export function render(root, options = {}) {
   });
   chipsHost = el('div', { class: 'chips', role: 'toolbar', 'aria-label': 'Filters' });
   listHost = el('div');
-  add(root, 
+  add(root,
+    // Opened from the Overview (a category, week, month or budget): a clear way back
+    beforeDrill ? el('button', { class: 'back-pill', onclick: exitDrill }, el('span', { class: 'flip' }, icon('right', 18)), 'Back to Overview') : null,
     el('div', { class: 'sticky-tools' }, el('div', { class: 'search' }, icon('search', 20), search, clearBtn), chipsHost),
     listHost);
   drawList();

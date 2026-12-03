@@ -56,6 +56,24 @@ export const remove = (name, key) => run(name, 'readwrite', (s) => s.delete(key)
 export const removeMany = (name, keys) => run(name, 'readwrite', (s) => { for (const k of keys) s.delete(k); });
 export const clear = (name) => run(name, 'readwrite', (s) => s.clear());
 
+// Replace everything at once (restoring a backup). It's one database
+// "transaction": if anything goes wrong, nothing is changed at all.
+//   stores: { storeName: [records…] } for every store
+export function replaceAll(stores) {
+  return open().then((db) => new Promise((resolve, reject) => {
+    const names = Object.keys(stores);
+    const tx = db.transaction(names, 'readwrite');
+    for (const name of names) {
+      const store = tx.objectStore(name);
+      store.clear();
+      for (const record of stores[name]) store.put(record);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('Restoring was cancelled. Your phone may be low on storage. Nothing was changed.'));
+  }));
+}
+
 // Erase the whole database from this phone.
 export async function deleteEverything() {
   if (dbPromise) {

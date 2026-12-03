@@ -16,6 +16,7 @@ import { assignIds, refreshDerived } from '../derive.js';
 import { store, context, catById, acctById, addTxns, recompute, setSetting, saveAccount, newId, ofxLinksOf, sameLink } from '../store.js';
 import { openSheet, closeSheet, toast, bubble, segmented, field, typeLabel, once } from '../ui.js';
 import { go, currentScreen } from '../nav.js';
+import { protectStorage } from '../offline.js';
 
 let session = null; // { files: [...], preview }
 let root;
@@ -43,7 +44,7 @@ function draw() {
   const picker = filePicker('file-picker', false);
 
   if (!session) {
-    add(root, 
+    add(root,
       el('div', { class: 'card intro' },
         el('div', { class: 'intro-emoji', text: '📂' }),
         el('h2', { text: 'Import statements' }),
@@ -59,7 +60,7 @@ function draw() {
 
   const p = session.preview;
   const ready = session.files.every((x) => x.error || (x.parsed && x.accountId));
-  add(root, 
+  add(root,
     el('div', { class: 'files' }, session.files.map(fileCard)),
     filePicker('file-picker-more', true),
     el('div', { class: 'add-more' }, pickerButton('file-picker-more', 'Add another file', 'btn btn-wide')),
@@ -473,6 +474,7 @@ async function save() {
   try { await navigator.storage?.persist?.(); } catch { /* not supported — fine */ }
   session = null;
   toast(`Saved ${n} transaction${n === 1 ? '' : 's'}`);
+  protectStorage(); // now there's data worth protecting from Chrome's automatic clean-up
   go('transactions');
 }
 
@@ -518,7 +520,7 @@ function openMapping(fl) {
       return null;
     }
     const res = rowsToTransactions(fl.rows, mm, an.dataStart);
-    fill(checkHost, 
+    fill(checkHost,
       el('p', { class: res.txns.length ? 'good-text' : 'bad-text', text: `${res.txns.length} rows read${res.bad.length ? ` · ${res.bad.length} couldn't be read` : ''}` }),
       el('p', { class: 'muted small', text: 'Check the signs: purchases should be negative (\u2212), money coming in positive (+).' }),
       el('div', { class: 'mini-list' }, res.txns.slice(0, 4).map((t) => el('div', { class: 'mini-row' },
