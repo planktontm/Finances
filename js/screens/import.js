@@ -7,7 +7,7 @@
 //   2. A preview shows new transactions, skipped duplicates, transfers and
 //      any rows that couldn't be read — nothing is saved until you tap Save
 
-import { el, icon, moneySigned, fmtDateShort, colLetter, cents, normText } from '../util.js';
+import { el, fill, add, icon, moneySigned, fmtDateShort, colLetter, cents, normText } from '../util.js';
 import { parseCSV, decodeText } from '../csv.js';
 import { looksLikeOfx, readOfx, ofxIds, bankShortName } from '../ofx.js';
 import { readXlsx } from '../xlsx.js';
@@ -39,11 +39,11 @@ const pickerButton = (id, label, cls) => el('label', { for: id, class: cls, role
 
 function draw() {
   if (currentScreen() !== 'import') return; // you've moved to another tab; it redraws when you come back
-  root.replaceChildren();
+  fill(root);
   const picker = filePicker('file-picker', false);
 
   if (!session) {
-    root.append(
+    add(root, 
       el('div', { class: 'card intro' },
         el('div', { class: 'intro-emoji', text: '📂' }),
         el('h2', { text: 'Import statements' }),
@@ -59,7 +59,7 @@ function draw() {
 
   const p = session.preview;
   const ready = session.files.every((x) => x.error || (x.parsed && x.accountId));
-  root.append(
+  add(root, 
     el('div', { class: 'files' }, session.files.map(fileCard)),
     filePicker('file-picker-more', true),
     el('div', { class: 'add-more' }, pickerButton('file-picker-more', 'Add another file', 'btn btn-wide')),
@@ -88,7 +88,7 @@ function importedUpTo() {
 /* ---------------- Reading files ---------------- */
 async function readFiles(files, addToCurrent) {
   if (!addToCurrent || !session) session = { files: [], preview: null };
-  if (currentScreen() === 'import') root.replaceChildren(el('div', { class: 'card loading', text: `Reading ${files.length} file${files.length === 1 ? '' : 's'}…` }));
+  if (currentScreen() === 'import') fill(root, el('div', { class: 'card loading', text: `Reading ${files.length} file${files.length === 1 ? '' : 's'}…` }));
   for (const file of files) session.files.push(...(await readOne(file)));
   rebuild();
 }
@@ -499,9 +499,9 @@ function openMapping(fl) {
   const singleBox = el('div', {});
   const splitBox = el('div', {});
   const posBox = el('input', { type: 'checkbox', checked: !!m.purchasesPositive, onchange: (e) => { m.purchasesPositive = e.target.checked; check(); } });
-  singleBox.append(field('Amount column', colSelect('amount')),
+  add(singleBox, field('Amount column', colSelect('amount')),
     el('label', { class: 'check-row' }, posBox, el('span', { text: 'Purchases show as positive numbers (many credit cards do this)' })));
-  splitBox.append(field('Money out (withdrawals, debits, purchases)', colSelect('debit', true)),
+  add(splitBox, field('Money out (withdrawals, debits, purchases)', colSelect('debit', true)),
     field('Money in (deposits, credits, payments)', colSelect('credit', true)));
   const showMode = () => { singleBox.hidden = mode !== 'single'; splitBox.hidden = mode !== 'split'; };
 
@@ -514,11 +514,11 @@ function openMapping(fl) {
     const mm = { ...m };
     if (mode === 'single') { mm.debit = null; mm.credit = null; } else { mm.amount = null; }
     if (mm.date == null || mm.desc == null || (mm.amount == null && mm.debit == null && mm.credit == null)) {
-      checkHost.replaceChildren(el('p', { class: 'bad-text', text: 'Pick the date, description and amount columns.' }));
+      fill(checkHost, el('p', { class: 'bad-text', text: 'Pick the date, description and amount columns.' }));
       return null;
     }
     const res = rowsToTransactions(fl.rows, mm, an.dataStart);
-    checkHost.replaceChildren(
+    fill(checkHost, 
       el('p', { class: res.txns.length ? 'good-text' : 'bad-text', text: `${res.txns.length} rows read${res.bad.length ? ` · ${res.bad.length} couldn't be read` : ''}` }),
       el('p', { class: 'muted small', text: 'Check the signs: purchases should be negative (\u2212), money coming in positive (+).' }),
       el('div', { class: 'mini-list' }, res.txns.slice(0, 4).map((t) => el('div', { class: 'mini-row' },

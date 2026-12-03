@@ -30,6 +30,22 @@ export function el(tag, props, ...children) {
   return node;
 }
 
+// Replace everything inside a node. Empty spots (null, false) are skipped —
+// passing null straight to the browser would show the word "null" on screen.
+// Always use fill() or add() instead of the browser's own replaceChildren(),
+// append() or appendChild() (a test checks this).
+export function fill(node, ...children) {
+  node.replaceChildren();
+  append(node, children);
+  return node;
+}
+
+// Add to the end of a node, skipping empty spots, like fill()
+export function add(node, ...children) {
+  append(node, children);
+  return node;
+}
+
 function append(node, children) {
   for (const child of children) {
     if (child == null || child === false) continue;
@@ -126,6 +142,19 @@ const longFmt = new Intl.DateTimeFormat('en-CA', { weekday: 'short', month: 'sho
 const shortFmt = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 export const fmtDate = (iso) => longFmt.format(new Date(toUTC(iso)));
 export const fmtDateShort = (iso) => shortFmt.format(new Date(toUTC(iso)));
+const monthFmt = new Intl.DateTimeFormat('en-CA', { month: 'short', timeZone: 'UTC' });
+const monthYearFmt = new Intl.DateTimeFormat('en-CA', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const dayMonthFmt = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+// "Sep" (some phones write "Sept." for Canada; chart labels need 3 letters)
+export const fmtMonth = (iso) => monthFmt.format(new Date(toUTC(iso))).replace(/\./g, '').slice(0, 3);
+export const fmtMonthYear = (iso) => monthYearFmt.format(new Date(toUTC(iso))); // "Sep 2026"
+// A span of days, as short as it can be: "Nov 23 – 29, 2026", "Nov 29 – Dec 5, 2026"
+export function fmtSpan(from, to) {
+  const year = to.slice(0, 4);
+  if (from.slice(0, 4) !== year) return `${fmtDateShort(from)} – ${fmtDateShort(to)}`;
+  const end = from.slice(0, 7) === to.slice(0, 7) ? String(Number(to.slice(8))) : dayMonthFmt.format(new Date(toUTC(to)));
+  return `${dayMonthFmt.format(new Date(toUTC(from)))} – ${end}, ${year}`;
+}
 
 // The date-range filter (shared by every screen)
 export const RANGE_PRESETS = [

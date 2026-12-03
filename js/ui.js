@@ -2,8 +2,9 @@
 // slide up from the bottom, easy to reach with a thumb), short pop-up
 // messages, and small controls used on several screens.
 
-import { el, icon } from './util.js';
+import { el, icon, fill, add } from './util.js';
 import { store } from './store.js';
+import { drillId } from './nav.js';
 
 /* ------------------------------------------------------------------
    Bottom sheets. Android's back gesture closes the top sheet, and you can
@@ -26,15 +27,15 @@ export function openSheet(title, body, { onClose } = {}) {
   // Each new sheet (and its dimmed background) sits above the previous one
   backdrop.style.setProperty('z-index', String(40 + depth * 2));
   panel.style.setProperty('z-index', String(41 + depth * 2));
-  host.append(backdrop, panel);
+  add(host, backdrop, panel);
   requestAnimationFrame(() => { backdrop.classList.add('open'); panel.classList.add('open'); });
   stack.push({ backdrop, panel, onClose });
-  history.pushState({ sheet: stack.length }, '');
+  history.pushState({ sheet: stack.length, drill: drillId() }, ''); // tagged with the drill-in it belongs to (nav.js)
   document.body.classList.add('sheet-open');
   enableSwipeDown(grip, panel);
   return {
     panel,
-    setBody(node) { bodyWrap.replaceChildren(node); bodyWrap.scrollTop = 0; },
+    setBody(node) { fill(bodyWrap, node); bodyWrap.scrollTop = 0; },
     setTitle(t) { titleEl.textContent = t; panel.setAttribute('aria-label', t); },
     close: closeSheet,
   };
@@ -132,7 +133,7 @@ export function bubble(cat, size = '') {
 export function segmented(options, value, onPick) {
   const wrap = el('div', { class: 'segmented', role: 'radiogroup' });
   const draw = (current) => {
-    wrap.replaceChildren(...options.map((o) => el('button', {
+    fill(wrap, options.map((o) => el('button', {
       class: 'seg' + (o.value === current ? ' on' : ''), role: 'radio', 'aria-checked': String(o.value === current),
       onclick: () => { draw(o.value); onPick(o.value); },
     }, o.label)));

@@ -1,7 +1,7 @@
 // screens/settings.js — Appearance, accounts, categories, rules, saved
 // file setups, storage info and "delete all data".
 
-import { el, icon, normText } from '../util.js';
+import { el, fill, icon, normText } from '../util.js';
 import { store, ofxLinksOf, catById, setSetting, saveCategory, deleteCategory, saveRule, deleteRule, deleteAccount, newId, eraseEverything } from '../store.js';
 import { openSheet, closeSheet, toast, bubble, segmented, field, confirmSheet, typeLabel, categoryGrid, once } from '../ui.js';
 import { refresh } from '../nav.js';
@@ -15,7 +15,7 @@ export function render(root) {
   const userRules = store.rules.filter((r) => !r.starter).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const starter = store.rules.filter((r) => r.starter);
 
-  root.replaceChildren(
+  fill(root,
     section('Appearance',
       segmented([{ value: 'auto', label: 'Match phone' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }],
         store.settings.theme || 'auto', async (v) => { await setSetting('theme', v); applyTheme(v); })),
@@ -29,7 +29,7 @@ export function render(root) {
 
     section('Categories',
       el('div', { class: 'rows' }, store.categories.map((c) => row(bubble(c, 'small'), c.name,
-        `${count((t) => t.category === c.id)} transactions${c.kind === 'transfer' ? ' · not counted as spending' : c.kind === 'income' ? ' · money in' : ''}`,
+        `${count((t) => t.category === c.id)} transactions${c.kind === 'transfer' ? ' · not counted as spending' : c.kind === 'income' ? ' · money in' : c.kind === 'saving' ? ' · put into savings' : ''}`,
         () => openCategoryEditor(c)))),
       el('button', { class: 'btn btn-wide', onclick: () => openCategoryEditor(null) }, icon('plus'), 'Add category')),
 
@@ -52,7 +52,7 @@ export function render(root) {
 
     storageSection(),
 
-    el('p', { class: 'version', text: 'Finances · Stage 1.7 · runs entirely on this phone' }));
+    el('p', { class: 'version', text: 'Finances · Stage 2.3 · runs entirely on this phone' }));
 }
 
 // Each layout is stored once per account type too; count each layout once
@@ -95,11 +95,11 @@ function openCategoryEditor(cat) {
   const swatches = el('div', { class: 'swatches' });
   const emojis = el('div', { class: 'emoji-grid' });
   const drawPickers = () => {
-    swatches.replaceChildren(...[1, 2, 3, 4, 5, 6, 7, 8, 0].map((s) => el('button', {
+    fill(swatches, [1, 2, 3, 4, 5, 6, 7, 8, 0].map((s) => el('button', {
       class: 'swatch' + (s === slot ? ' on' : ''), style: { '--cat': `var(--c${s})` }, 'aria-label': `Colour ${s || 'grey'}`,
       onclick: () => { slot = s; drawPickers(); },
     })));
-    emojis.replaceChildren(...EMOJIS.map((e) => el('button', { class: 'emoji' + (e === emoji ? ' on' : ''), text: e, onclick: () => { emoji = e; drawPickers(); } })));
+    fill(emojis, EMOJIS.map((e) => el('button', { class: 'emoji' + (e === emoji ? ' on' : ''), text: e, onclick: () => { emoji = e; drawPickers(); } })));
   };
   drawPickers();
   const canDelete = !isNew && !CORE_CATEGORY_IDS.includes(c.id);
@@ -128,7 +128,7 @@ function openRuleEditor(rule, onDone) {
   let category = r.category;
   const kw = el('input', { class: 'input', value: r.keyword, autocapitalize: 'characters', placeholder: 'e.g. SAFEWAY' });
   const grid = el('div');
-  const drawGrid = () => grid.replaceChildren(categoryGrid(category, (id) => { category = id; drawGrid(); }));
+  const drawGrid = () => fill(grid, categoryGrid(category, (id) => { category = id; drawGrid(); }));
   drawGrid();
   openSheet(rule ? (r.starter ? 'Starter rule' : 'Edit rule') : 'New rule', el('div', {},
     field('Descriptions containing', kw, 'Matches the start of a word: "SAFEWAY" matches "SAFEWAY #4512".'),
@@ -156,7 +156,7 @@ function openStarterRules() {
     const q = normText(search.value);
     const rules = store.rules.filter((r) => r.starter && (!q || normText(r.keyword).includes(q) || normText(catById(r.category).name).includes(q)))
       .sort((a, b) => a.keyword.localeCompare(b.keyword));
-    list.replaceChildren(...rules.map((r) => ruleRow(r, draw))); // all of them; the list redraws after an edit (#23, #6)
+    fill(list, rules.map((r) => ruleRow(r, draw))); // all of them; the list redraws after an edit (#23, #6)
   };
   search.addEventListener('input', draw);
   draw();

@@ -12,6 +12,7 @@ export const store = {
   txns: [],
   settings: {},
   recurring: [], // repeating charges found (recalculated, not saved)
+  pairs: new Map(), // transfers matched across accounts: ID -> the other side (recalculated, not saved)
 };
 
 export async function loadAll() {
@@ -27,6 +28,13 @@ export async function loadAll() {
 
   store.accounts = (await db.getAll('accounts')).sort((a, b) => a.order - b.order);
   store.categories = (await db.getAll('categories')).sort((a, b) => a.order - b.order);
+  // Stage 2 added a "Savings" category. Phones set up earlier get it here,
+  // placed just before "Transfer".
+  if (!store.categories.some((c) => c.id === 'savings')) {
+    const savings = DEFAULT_CATEGORIES.find((c) => c.id === 'savings');
+    const transfer = store.categories.find((c) => c.id === 'transfer');
+    await saveCategory({ ...savings, order: transfer ? transfer.order - 0.5 : undefined });
+  }
   store.rules = await db.getAll('rules');
   store.txns = await db.getAll('transactions');
   await recompute();
@@ -44,8 +52,9 @@ export function context() {
 
 // Re-apply rules, transfer pairing and repeat detection; save what changed.
 export async function recompute() {
-  const { changed, recurring } = refreshDerived(store.txns, context());
+  const { changed, recurring, pairs } = refreshDerived(store.txns, context());
   store.recurring = recurring;
+  store.pairs = pairs;
   if (changed.length) await db.putMany('transactions', changed);
   return changed.length;
 }
@@ -94,7 +103,7 @@ export async function deleteAccount(a) {
 }
 
 export async function saveCategory(c) {
-  if (c.order == null) c.order = Math.max(...store.categories.map((x) => x.order)) + 1;
+  if (c.order == null || Number.isNaN(c.order)) c.order = Math.max(...store.categories.map((x) => x.order)) + 1;
   await db.put('categories', c);
   if (!store.categories.includes(c)) store.categories.push(c);
   store.categories.sort((a, b) => a.order - b.order);

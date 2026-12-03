@@ -5,12 +5,14 @@
 // checked to stay distinguishable for colour-blind eyes, in light and dark
 // mode. The actual colours live in css/app.css as --c1 … --c8, so every
 // chart and list uses exactly the same colour for the same category.
-// Slot 0 is a neutral grey for Other, Income and Transfer.
+// Slot 0 is a neutral grey for Other, Income, Savings and Transfer.
 
 import { normText, keywordMatches } from './util.js';
 
 // kind: 'spend' counts as spending, 'income' as money in,
-//       'transfer' is left out of both (card payments, moving your own money)
+//       'saving' is money put into (or taken out of) your savings: not spending,
+//                but it's subtracted from what's left over,
+//       'transfer' is left out of everything (card payments, moving your own money)
 export const DEFAULT_CATEGORIES = [
   { id: 'food', name: 'Food', slot: 1, emoji: '🍔', kind: 'spend' },
   { id: 'transport', name: 'Transport', slot: 2, emoji: '🚗', kind: 'spend' },
@@ -22,10 +24,11 @@ export const DEFAULT_CATEGORIES = [
   { id: 'travel', name: 'Travel', slot: 8, emoji: '✈️', kind: 'spend' },
   { id: 'other', name: 'Other', slot: 0, emoji: '📦', kind: 'spend' },
   { id: 'income', name: 'Income', slot: 0, emoji: '💰', kind: 'income' },
+  { id: 'savings', name: 'Savings', slot: 0, emoji: '🏦', kind: 'saving' },
   { id: 'transfer', name: 'Transfer', slot: 0, emoji: '🔄', kind: 'transfer' },
 ];
-// These three can be renamed but not deleted — the app relies on them.
-export const CORE_CATEGORY_IDS = ['other', 'income', 'transfer'];
+// These can be renamed but not deleted — the app relies on them.
+export const CORE_CATEGORY_IDS = ['other', 'income', 'savings', 'transfer'];
 
 // Starter keyword rules. You can edit or delete any of these in Settings.
 // A keyword matches the start of a word in the description.
@@ -128,13 +131,17 @@ export function looksLikeTransfer(normDesc, amount, accountType) {
   return OWN_TRANSFER.test(normDesc);
 }
 
+// Words that say a transfer went to (or came from) savings: "TRANSFER TO SAVINGS", "TFR-TO TFSA"
+export const SAVINGS_WORDS = /\b(TFSA|CELI|SAVINGS|EPARGNE)\b/;
+
 /* ------------------------------------------------------------------
    Sorting one transaction. Order of checks:
      1. your manual choice (never changed automatically)
      2. your own rules
      3. transfer / card payment detection
      4. starter rules
-     5. otherwise: money in on a bank account = Income, everything else = Other
+     5. otherwise: on a savings account = Savings (money put in or taken out);
+        money in on a bank account = Income; everything else = Other
    ------------------------------------------------------------------ */
 export function categorizeOne(t, ctx) {
   if (t.categorySource === 'manual') return { category: t.category, source: 'manual' };
@@ -145,5 +152,6 @@ export function categorizeOne(t, ctx) {
   if (looksLikeTransfer(nd, t.amount, type)) return { category: 'transfer', source: 'transfer' };
   r = ctx.matcher.starter(nd, t.amount);
   if (r) return { category: r.category, source: 'starter' };
+  if (type === 'savings' && ctx.cats.has('savings')) return { category: 'savings', source: 'default' };
   return { category: t.amount > 0 && type !== 'credit' ? 'income' : 'other', source: 'default' };
 }

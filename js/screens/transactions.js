@@ -2,33 +2,51 @@
 // "needs sorting" shortcut, and fixing a transaction's category (with an
 // offer to turn your fix into a rule).
 
-import { el, icon, money, moneySigned, cents, fmtDate, resolveRange, rangeLabel, RANGE_PRESETS, DEFAULT_RANGE, normText, keywordMatches, suggestKeyword } from '../util.js';
+import { el, fill, add, icon, money, moneySigned, fmtDate, normText, keywordMatches, suggestKeyword } from '../util.js';
 import { parseAmount } from '../parse.js';
 import { store, catById, acctById, saveTxn, recompute, setSetting, saveRule, newId } from '../store.js';
 import { openSheet, closeSheet, toast, bubble, optionList, categoryGrid, segmented, field, once } from '../ui.js';
 import { go } from '../nav.js';
 import { openRecurringReview, pendingRecurring } from './recurring.js';
+import { currentRange, accountTest, makeView, chip, rangeChip, accountChip, pickedAccounts } from '../filters.js';
+import { totals, flow } from '../analytics.js';
 
-// Filters that stay while the app is open (the date range is saved and shared with other screens)
-const f = { search: '', account: 'all', category: 'all', needsSorting: false, direction: 'all', min: '', max: '' };
+// Filters that stay while the app is open. The date range and the accounts
+// are saved and shared with the Overview (see filters.js).
+// "period" is a short-term date range used when you tap a week or month on
+// the Overview; it's dropped when you go back.
+const NO_FILTERS = { search: '', category: 'all', needsSorting: false, direction: 'all', min: '', max: '', period: null };
+const f = { ...NO_FILTERS };
+let beforeDrill = null; // your own filters, put back when you leave a drill-in
 const PAGE = 150;
 let shown = PAGE;
 let listHost, chipsHost;
 
 export function setFilters(changes) { Object.assign(f, changes); shown = PAGE; }
 
-export function render(root) {
-  root.replaceChildren();
+// Called by nav.js when you go back to the Overview after drilling in
+export function leaveDrill() {
+  if (beforeDrill) Object.assign(f, beforeDrill);
+  beforeDrill = null;
+  shown = PAGE;
+}
+
+// options.filters: show just these transactions (from a tap on the Overview)
+export function render(root, options = {}) {
+  if (options.filters) {
+    beforeDrill = { ...f };
+    setFilters({ ...NO_FILTERS, ...options.filters });
+  }
+  fill(root);
   if (!store.txns.length) {
-    root.append(el('div', { class: 'empty' },
+    add(root, el('div', { class: 'empty' },
       el('div', { class: 'empty-emoji', text: '🧾' }),
       el('h2', { text: 'No transactions yet' }),
       el('p', { text: 'Import your TD statements to get started. They are read on this phone and never uploaded.' }),
       el('button', { class: 'btn btn-primary btn-big', onclick: () => go('import') }, icon('upload'), 'Import statements')));
     return;
   }
-  // A filter that points at a deleted account or category is reset
-  if (f.account !== 'all' && !acctById(f.account)) f.account = 'all';
+  // A filter that points at a deleted category is reset
   if (f.category !== 'all' && !store.categories.some((c) => c.id === f.category)) f.category = 'all';
 
   const clearBtn = el('button', { class: 'search-clear', 'aria-label': 'Clear search', hidden: !f.search,
@@ -40,22 +58,30 @@ export function render(root) {
   });
   chipsHost = el('div', { class: 'chips', role: 'toolbar', 'aria-label': 'Filters' });
   listHost = el('div');
-  root.append(
+  add(root, 
     el('div', { class: 'sticky-tools' }, el('div', { class: 'search' }, icon('search', 20), search, clearBtn), chipsHost),
     listHost);
   drawList();
 }
 
 /* ---------------- Filtering ---------------- */
+const dateRange = () => f.period || currentRange();
+
 function filtered() {
-  const { from, to } = resolveRange(store.settings.range || DEFAULT_RANGE);
+  const { from, to } = dateRange();
+  const inAccounts = accountTest();
+  const view = makeView();
+  // "Savings" shows every transaction that counts towards "Put in savings". With
+  // only your savings account picked, that includes its side of each transfer.
+  const inCategory = (t) => f.category === 'all' || t.category === f.category ||
+    (f.category === 'savings' && flow(t, view)?.key === 'saved');
   const q = f.search.trim().toUpperCase();
   const min = parseAmount(f.min);
   const max = parseAmount(f.max);
   return store.txns.filter((t) =>
     t.date >= from && t.date <= to &&
-    (f.account === 'all' || t.account === f.account) &&
-    (f.category === 'all' || t.category === f.category) &&
+    inAccounts(t.account) &&
+    inCategory(t) &&
     (!f.needsSorting || (t.category === 'other' && t.categorySource !== 'manual')) &&
     (f.direction === 'all' || (f.direction === 'out' ? t.amount < 0 : t.amount > 0)) &&
     (min == null || Math.abs(t.amount) >= Math.abs(min)) &&
@@ -65,48 +91,49 @@ function filtered() {
 }
 
 function anyFilter() {
-  return f.account !== 'all' || f.category !== 'all' || f.needsSorting || f.direction !== 'all' || f.min !== '' || f.max !== '';
+  return !!pickedAccounts() || !!f.period || f.category !== 'all' || f.needsSorting || f.direction !== 'all' || f.min !== '' || f.max !== '';
+}
+
+async function clearFilters() {
+  setFilters({ ...NO_FILTERS, search: f.search });
+  await setSetting('accounts', null);
+  drawList();
 }
 
 /* ---------------- Drawing ---------------- */
 function drawChips() {
-  const acct = f.account === 'all' ? 'All accounts' : acctById(f.account)?.name || 'Account';
   const cat = f.category === 'all' ? 'All categories' : catById(f.category).name;
   const amt = f.direction === 'all' && f.min === '' && f.max === '' ? 'Any amount'
     : [f.direction === 'out' ? 'Money out' : f.direction === 'in' ? 'Money in' : '', f.min !== '' ? `≥ $${f.min}` : '', f.max !== '' ? `≤ $${f.max}` : ''].filter(Boolean).join(' ');
-  chipsHost.replaceChildren(
-    chip(icon('calendar', 18), rangeLabel(store.settings.range), openRangeSheet, store.settings.range && store.settings.range.preset !== DEFAULT_RANGE.preset),
-    chip(icon('bank', 18), acct, openAccountSheet, f.account !== 'all'),
+  const redraw = () => { shown = PAGE; drawList(); };
+  fill(chipsHost,
+    // A week or month picked on the Overview shows instead of the saved range; ✕ removes it
+    f.period ? chip(icon('calendar', 18), `${f.period.label} ✕`, () => { f.period = null; redraw(); }, true) : rangeChip(redraw),
+    accountChip(redraw),
     f.needsSorting
       ? chip(null, 'Needs sorting ✕', () => { f.needsSorting = false; drawList(); }, true)
       : chip(icon('tag', 18), cat, openCategorySheet, f.category !== 'all'),
     chip(icon('dollar', 18), amt, openAmountSheet, amt !== 'Any amount'),
-    anyFilter() ? el('button', { class: 'chip chip-clear', onclick: () => { setFilters({ account: 'all', category: 'all', needsSorting: false, direction: 'all', min: '', max: '' }); drawList(); } }, 'Clear') : null);
-}
-
-function chip(ic, label, onclick, active) {
-  return el('button', { class: 'chip' + (active ? ' active' : ''), onclick }, ic, el('span', { text: label }), icon('down', 16));
+    anyFilter() ? el('button', { class: 'chip chip-clear', onclick: clearFilters }, 'Clear') : null);
 }
 
 function drawList() {
   drawChips();
   const list = filtered();
-  const { from, to } = resolveRange(store.settings.range || DEFAULT_RANGE);
-  const inRange = store.txns.filter((t) => t.date >= from && t.date <= to);
-  const unsorted = inRange.filter((t) => t.category === 'other' && t.categorySource !== 'manual').length;
+  const { from, to } = dateRange();
+  const inAccounts = accountTest();
+  const unsorted = store.txns.filter((t) => t.date >= from && t.date <= to && inAccounts(t.account) &&
+    t.category === 'other' && t.categorySource !== 'manual').length;
   const recurringToReview = pendingRecurring().length;
 
-  // Totals are added up in whole cents so they never drift
-  let spentC = 0, earnedC = 0;
+  // Totals come from analytics.js, the same maths as the Overview, in whole cents
+  const view = makeView();
+  const sum = totals(list, view);
   const daySpentC = new Map();
   for (const t of list) {
-    const kind = catById(t.category).kind;
-    if (kind === 'spend') {
-      spentC -= cents(t.amount); // refunds lower spending
-      daySpentC.set(t.date, (daySpentC.get(t.date) || 0) - cents(t.amount));
-    } else if (kind === 'income') earnedC += cents(t.amount);
+    const one = flow(t, view);
+    if (one && one.key === 'spent') daySpentC.set(t.date, (daySpentC.get(t.date) || 0) + one.c); // refunds lower spending
   }
-  const spent = spentC / 100, earned = earnedC / 100, net = (earnedC - spentC) / 100;
 
   const parts = [];
   if (unsorted && !f.needsSorting) {
@@ -127,33 +154,45 @@ function drawList() {
       icon('right', 18)));
   }
 
+  const countLine = [
+    `${list.length} transaction${list.length === 1 ? '' : 's'}`,
+    sum.saved > 0 ? `${money(sum.saved / 100)} put in savings` : sum.saved < 0 ? `${money(-sum.saved / 100)} taken out of savings` : '',
+    sum.interest ? `${money(sum.interest / 100)} interest in savings` : '',
+    sum.cameIn ? `Left over ${moneySigned(sum.left / 100)}` : '',
+    'transfers not in totals',
+  ].filter(Boolean).join(' · ');
   parts.push(el('div', { class: 'summary' },
-    el('div', { class: 'stat stat-out' }, el('span', { class: 'stat-label', text: 'Spent' }), el('span', { class: 'stat-value', text: money(spent) })),
-    el('div', { class: 'stat stat-in' }, el('span', { class: 'stat-label', text: 'Came in' }), el('span', { class: 'stat-value', text: money(earned) }))),
-    el('p', { class: 'count-line', text: `${list.length} transaction${list.length === 1 ? '' : 's'}${spentC && earnedC ? ` · Net ${moneySigned(net)}` : ''} · transfers not in totals` }));
+    el('div', { class: 'stat stat-out' }, el('span', { class: 'stat-label', text: 'Spent' }), el('span', { class: 'stat-value', text: money(sum.spent / 100) })),
+    el('div', { class: 'stat stat-in' }, el('span', { class: 'stat-label', text: 'Came in' }), el('span', { class: 'stat-value', text: money(sum.cameIn / 100) }))),
+    el('p', { class: 'count-line', text: countLine }));
 
   if (!list.length) {
     parts.push(el('div', { class: 'empty small' }, el('p', { text: 'Nothing matches these filters.' }),
-      el('button', { class: 'btn', onclick: () => { setFilters({ search: '', account: 'all', category: 'all', needsSorting: false, direction: 'all', min: '', max: '' }); setSetting('range', { preset: 'all' }); render(document.getElementById('view')); } }, 'Show everything')));
+      el('button', { class: 'btn', onclick: once(async () => {
+        setFilters({ ...NO_FILTERS });
+        await setSetting('accounts', null);
+        await setSetting('range', { preset: 'all' });
+        render(document.getElementById('view'));
+      }) }, 'Show everything')));
   } else {
     const groups = el('div', { class: 'tx-list card flush' });
     let lastDate = null;
     for (const t of list.slice(0, shown)) {
       if (t.date !== lastDate) {
         const day = (daySpentC.get(t.date) || 0) / 100;
-        groups.append(el('div', { class: 'date-head' }, el('span', { text: fmtDate(t.date) }),
+        add(groups, el('div', { class: 'date-head' }, el('span', { text: fmtDate(t.date) }),
           day > 0 ? el('span', { class: 'day-total', text: `${money(day)} spent` })
             : day < 0 ? el('span', { class: 'day-total', text: `${money(-day)} refunded` }) : null));
         lastDate = t.date;
       }
-      groups.append(txRow(t));
+      add(groups, txRow(t));
     }
     parts.push(groups);
     if (list.length > shown) {
       parts.push(el('button', { class: 'btn btn-wide', onclick: () => { shown += PAGE; drawList(); } }, `Show more (${list.length - shown} left)`));
     }
   }
-  listHost.replaceChildren(...parts);
+  fill(listHost, ...parts);
 }
 
 function txRow(t) {
@@ -196,7 +235,9 @@ function openTxn(first) {
     const c = catById(t.category);
     const a = acctById(t.account);
     const how = { manual: 'You chose this category', rule: 'Sorted by one of your rules', starter: 'Sorted by a starter rule',
-      transfer: 'Looks like a transfer or card payment', pair: 'Matches a transfer in another of your accounts', default: "The app couldn't tell — please pick one" }[t.categorySource];
+      transfer: 'Looks like a transfer or card payment', pair: 'Matches a transfer in another of your accounts',
+      savings: 'Money moved into or out of your savings',
+      default: c.kind === 'saving' ? 'Money in or out of a savings account' : "The app couldn't tell — please pick one" }[t.categorySource];
     const left = sorting ? filtered().filter((o) => isUnsorted(o) && !skipped.has(o.id)).length : 0;
     sheet.setTitle(sorting ? `Needs sorting · ${left} left` : 'Transaction');
     sheet.setBody(el('div', {},
@@ -208,7 +249,8 @@ function openTxn(first) {
         el('div', { class: 'muted', text: `${fmtDate(t.date)} · ${a ? a.name : 'Unknown account'}` }),
         t.recurring ? el('div', { class: 'badge big' }, icon('repeat', 14), 'Repeating charge') : null,
         el('div', { class: 'muted small', text: how }),
-        c.kind === 'transfer' ? el('div', { class: 'muted small', text: 'Transfers are left out of spending and income.' }) : null),
+        c.kind === 'transfer' ? el('div', { class: 'muted small', text: 'Transfers are left out of spending and income.' }) : null,
+        c.kind === 'saving' ? el('div', { class: 'muted small', text: 'Savings aren\'t spending, but they\'re taken off what\'s left over.' }) : null),
       el('h3', { class: 'section-label', text: 'Category' }),
       categoryGrid(t.category, (catId) => pick(catId)),
       sorting ? el('button', { class: 'btn btn-wide btn-ghost', onclick: () => { skipped.add(t.id); finish(); } }, 'Skip for now') : null));
@@ -270,28 +312,6 @@ function openTxn(first) {
 }
 
 /* ---------------- Filter sheets ---------------- */
-function openRangeSheet() {
-  const r = store.settings.range || DEFAULT_RANGE;
-  const fromIn = el('input', { type: 'date', class: 'input', value: r.from || '' });
-  const toIn = el('input', { type: 'date', class: 'input', value: r.to || '' });
-  const apply = async (range) => { await setSetting('range', range); shown = PAGE; await closeSheet(); drawList(); };
-  openSheet('Date range', el('div', {},
-    optionList(RANGE_PRESETS.filter((p) => p.id !== 'custom').map((p) => ({ value: p.id, label: p.label })), r.preset, (id) => apply({ preset: id })),
-    el('h3', { class: 'section-label', text: 'Custom range' }),
-    el('div', { class: 'two-col' }, field('From', fromIn), field('To', toIn)),
-    el('button', { class: 'btn btn-primary btn-wide', onclick: () => {
-      if (!fromIn.value || !toIn.value) { toast('Pick both dates'); return; }
-      const [a, b] = [fromIn.value, toIn.value].sort();
-      apply({ preset: 'custom', from: a, to: b });
-    } }, 'Use custom range')));
-}
-
-function openAccountSheet() {
-  openSheet('Account', optionList(
-    [{ value: 'all', label: 'All accounts' }, ...store.accounts.map((a) => ({ value: a.id, label: a.name }))],
-    f.account, async (id) => { f.account = id; shown = PAGE; await closeSheet(); drawList(); }));
-}
-
 function openCategorySheet() {
   openSheet('Category', optionList(
     [{ value: 'all', label: 'All categories' }, ...store.categories.map((c) => ({ value: c.id, label: c.name, lead: bubble(c, 'small') }))],
